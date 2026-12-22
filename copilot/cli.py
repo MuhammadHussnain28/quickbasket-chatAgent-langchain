@@ -1,4 +1,4 @@
-"""Terminal CLI for QuickBasket Support Copilot (chat and logs)."""
+"""Terminal CLI for QuickBasket Support Copilot (chat with HITL approval and logs)."""
 
 from __future__ import annotations
 
@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.types import Command
 
 from copilot.agent import build_agent
 from copilot.config import get_model
-from copilot.logs import summarize_logs
+from copilot.logs import log_event, summarize_logs
 from copilot.store import Store
 
 DEFAULT_LOG_PATH = Path("logs/copilot.jsonl")
@@ -35,6 +36,68 @@ def _extract_reply_text(messages: list[Any]) -> str:
     return ""
 
 
+def _stream_turn(
+    agent: Any,
+    payload: Any,
+    config: dict[str, Any],
+    seen_tool_ids: set[str],
+) -> None:
+    """Stream agent updates and print tool names while working."""
+    for update in agent.stream(payload, config=config, stream_mode="updates"):
+        if not isinstance(update, dict):
+            continue
+        for node_output in update.values():
+            if not isinstance(node_output, dict):
+                continue
+            for msg in node_output.get("messages", []):
+                if isinstance(msg, AIMessage) and msg.tool_calls:
+                    for tc in msg.tool_calls:
+                        tc_id = str(tc.get("id") or f"{tc.get('name')}-{len(seen_tool_ids)}")
+                        if tc_id not in seen_tool_ids:
+                            seen_tool_ids.add(tc_id)
+                            print(f"  ...using {tc.get('name')}")
+
+
+def _prompt_staff_decisions(
+    interrupts: tuple[Any, ...],
+    thread_id: str,
+    log_path: Path,
+) -> list[dict[str, Any]]:
+    """Prompt staff to approve or reject pending refund calls and log each decision (G8, L6)."""
+    decisions: list[dict[str, Any]] = []
+    for interrupt in interrupts:
+        value = getattr(interrupt, "value", interrupt)
+        action_requests = value.get("action_requests", []) if isinstance(value, dict) else []
+        for req in action_requests:
+            tool_name = req.get("name", "issue_refund")
+            args = req.get("args", {})
+            print(f"\n[Approval Required] {tool_name} -> {json.dumps(args, ensure_ascii=False)}")
+
+            while True:
+                choice = input("  Decision (approve/reject): ").strip().lower()
+                if choice in {"approve", "reject"}:
+                    break
+                print("  Please type 'approve' or 'reject'.")
+
+            reason = input("  Reason: ").strip() or (
+                "Approved by staff" if choice == "approve" else "Rejected by staff"
+            )
+            log_event(
+                log_path,
+                "approval",
+                level="INFO",
+                thread_id=thread_id,
+                tool=tool_name,
+                decision=choice,
+                reason=reason,
+            )
+            if choice == "approve":
+                decisions.append({"type": "approve"})
+            else:
+                decisions.append({"type": "reject", "message": f"Rejected by staff: {reason}"})
+    return decisions
+
+
 def run_chat(log_path: Path = DEFAULT_LOG_PATH) -> None:
     """Run the interactive staff support chat in the terminal."""
     try:
@@ -52,17 +115,16 @@ def run_chat(log_path: Path = DEFAULT_LOG_PATH) -> None:
 
     while True:
         try:
-            user_input = input("\nCustomer: ").strip()
+            user_input = input("\nCustomer: ")
         except (EOFError, KeyboardInterrupt):
             print("\nGoodbye.")
             break
 
-        if not user_input:
-            continue
-        if user_input.lower() == "exit":
+        cleaned = user_input.strip()
+        if cleaned.lower() == "exit":
             print("Goodbye.")
             break
-        if user_input.lower() == "new":
+        if cleaned.lower() == "new":
             thread_id = uuid.uuid4().hex[:8]
             print(f"\nStarted new chat. [Chat ID: {thread_id}]")
             continue
@@ -71,24 +133,19 @@ def run_chat(log_path: Path = DEFAULT_LOG_PATH) -> None:
         seen_tool_ids: set[str] = set()
 
         try:
-            for update in agent.stream(
+            _stream_turn(
+                agent,
                 {"messages": [HumanMessage(content=user_input)]},
-                config=config,
-                stream_mode="updates",
-            ):
-                for node_output in update.values():
-                    if not isinstance(node_output, dict):
-                        continue
-                    for msg in node_output.get("messages", []):
-                        if isinstance(msg, AIMessage) and msg.tool_calls:
-                            for tc in msg.tool_calls:
-                                tc_id = str(tc.get("id") or f"{tc.get('name')}-{len(seen_tool_ids)}")
-                                if tc_id not in seen_tool_ids:
-                                    seen_tool_ids.add(tc_id)
-                                    print(f"  ...using {tc.get('name')}")
+                config,
+                seen_tool_ids,
+            )
+            state = agent.get_state(config)
+            while state.interrupts:
+                decisions = _prompt_staff_decisions(state.interrupts, thread_id, log_path)
+                _stream_turn(agent, Command(resume={"decisions": decisions}), config, seen_tool_ids)
+                state = agent.get_state(config)
 
-            final_state = agent.get_state(config)
-            reply = _extract_reply_text(final_state.values.get("messages", []))
+            reply = _extract_reply_text(state.values.get("messages", []))
             print(f"Copilot: {reply}")
         except Exception as exc:
             print(f"Copilot: Sorry, something went wrong ({exc}). Please try again.")

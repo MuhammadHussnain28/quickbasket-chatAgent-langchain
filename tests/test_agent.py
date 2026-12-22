@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from langchain_core.messages import HumanMessage, SystemMessage
+from langgraph.types import Command
 
 from copilot.agent import TOOL_NAMES, build_agent
 from copilot.store import Store
@@ -73,10 +74,16 @@ def test_R24b_all_five_tools_execute_store_methods(tmp_path: Path) -> None:
     )
     agent = build_agent(fake_model, store, log_path=str(tmp_path / "copilot.jsonl"))
 
+    cfg = {"configurable": {"thread_id": "t-all-tools"}}
     result = agent.invoke(
         {"messages": [HumanMessage(content="Run all checks")]},
-        config={"configurable": {"thread_id": "t-all-tools"}},
+        config=cfg,
     )
+    if "__interrupt__" in result:
+        result = agent.invoke(
+            Command(resume={"decisions": [{"type": "approve"}]}),
+            config=cfg,
+        )
 
     assert result["messages"][-1].content == "All 5 tools completed."
     assert len(store.list_refunds()) == 1

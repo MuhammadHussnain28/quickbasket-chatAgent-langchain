@@ -4,6 +4,8 @@
 # of the functions inside create_app.
 
 import secrets
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -19,6 +21,7 @@ from copilot.config import (
     get_embeddings,
     get_frontend_origin,
     get_index_name,
+    get_max_messages,
     get_min_score,
     get_model,
     get_vector_client,
@@ -33,6 +36,7 @@ from copilot.customer_agent import (
     thread_config,
 )
 from copilot.knowledge import HelpSearch
+from copilot.limits import LoginLock, MessageLimit
 from copilot.logs import log_event
 from copilot.safety import check_input
 from copilot.store import Store
@@ -74,6 +78,8 @@ def create_app(
     customers: dict[str, dict[str, Any]] | None = None,
     log_path: str | Path = "logs/copilot.jsonl",
     frontend_origin: str | None = None,
+    max_messages: int | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> FastAPI:
     """Build the backend. Anything left out is made from the settings, so tests can pass fakes."""
     people = customers if customers is not None else load_customers()
@@ -88,6 +94,10 @@ def create_app(
         log_path=log_path,
     )
     sessions: dict[str, str] = {}  # token -> customer ID, only inside this app
+    message_limit = MessageLimit(
+        max_messages if max_messages is not None else get_max_messages(), clock
+    )
+    login_lock = LoginLock(clock)
 
     app = FastAPI(title="QuickBasket Customer Assistant")
     app.add_middleware(
@@ -117,9 +127,13 @@ def create_app(
     @app.post("/api/login")
     def login(body: LoginRequest) -> dict[str, str]:
         customer_id = normalize_customer_id(body.customer_id)
-        ok = check_login(people, customer_id, body.last4)
+        result = login_lock.check(customer_id, check_login(people, customer_id, body.last4))
+        ok = result == "ok"
         level = "INFO" if ok else "WARNING"
         log_event(log_path, "login", level=level, customer_id=customer_id, ok=ok)
+        if result == "locked":
+            detail = "Too many wrong tries. Please try again in 10 minutes."
+            raise HTTPException(status_code=429, detail=detail)
         if not ok:
             raise HTTPException(status_code=401, detail="Wrong customer ID or digits.")
         token = secrets.token_urlsafe(32)
@@ -139,6 +153,11 @@ def create_app(
             thread_id = f"{customer_id}:{body.chat_id}"
             ids = {"thread_id": thread_id, "customer_id": customer_id}
             log_event(log_path, event, level=level, **ids, **fields)
+
+        if not message_limit.allow(customer_id):
+            log("rate_limited", level="WARNING")
+            detail = "You have sent many messages. Please wait up to 10 minutes and try again."
+            raise HTTPException(status_code=429, detail=detail)
 
         def make_ticket(reason: str) -> dict[str, str] | None:
             """Hand this message to our team. A failure here never stops the chat."""

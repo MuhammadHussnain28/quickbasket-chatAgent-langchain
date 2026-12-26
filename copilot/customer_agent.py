@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain.agents import create_agent
+from langchain.agents.middleware import ToolCallLimitMiddleware
 from langchain.tools import ToolRuntime, tool
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
@@ -41,6 +42,7 @@ APOLOGY = (
     "Sorry, something went wrong on our side. Please try again, "
     "or ask me to create a ticket for our team."
 )
+MAX_REFUND_REQUESTS = 2  # in one chat, paid or not (G17)
 _LIMIT_MESSAGE_START = "Model call limits exceeded"
 
 
@@ -317,7 +319,15 @@ def build_customer_agent(
         model=model,
         tools=_make_customer_tools(model, store, desk, search, customers, log_path),
         system_prompt=_build_customer_prompt(store.today.isoformat()),
-        middleware=base_guardrails(flag_chat, log_path),
+        middleware=[
+            *base_guardrails(flag_chat, log_path),
+            # "continue": a third request is not run, but the assistant can still answer.
+            ToolCallLimitMiddleware(
+                tool_name="request_refund",
+                thread_limit=MAX_REFUND_REQUESTS,
+                exit_behavior="continue",
+            ),
+        ],
         context_schema=CustomerContext,
         checkpointer=checkpointer if checkpointer is not None else InMemorySaver(),
     )

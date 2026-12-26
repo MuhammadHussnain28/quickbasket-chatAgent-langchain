@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from copilot.safety import mask_pii
+from copilot.safety import mask_keys, mask_pii
 
 
 # Lets one thread write at a time, so lines from two chats never mix. Holds no data.
@@ -18,7 +18,7 @@ _WRITE_LOCK = threading.Lock()
 def _sanitize_value(value: Any) -> Any:
     """Recursively mask personal data inside strings, dicts, and lists."""
     if isinstance(value, str):
-        return mask_pii(value)
+        return mask_pii(mask_keys(value))
     if isinstance(value, dict):
         return {str(k): _sanitize_value(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):

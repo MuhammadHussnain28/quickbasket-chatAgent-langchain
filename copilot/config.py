@@ -136,6 +136,12 @@ def get_min_score() -> float:
         raise RuntimeError(f"Invalid MIN_SCORE value {raw!r}; expected a number like 0.69.") from exc
 
 
+def get_db_path() -> str:
+    """Return the SQLite file for tickets and refunds (T1)."""
+    load_dotenv()
+    return os.getenv("DB_PATH", "").strip() or "db/quickbasket.db"
+
+
 def get_frontend_origin() -> str:
     """Return the web page address that may call the backend from a browser (A10)."""
     load_dotenv()

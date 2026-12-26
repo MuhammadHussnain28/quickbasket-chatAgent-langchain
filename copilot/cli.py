@@ -15,6 +15,7 @@ from langgraph.types import Command
 
 from copilot.agent import build_agent
 from copilot.config import (
+    get_db_path,
     get_embeddings,
     get_index_name,
     get_min_score,
@@ -24,6 +25,8 @@ from copilot.config import (
 from copilot.knowledge import HelpSearch, build_index
 from copilot.logs import log_event, summarize_logs
 from copilot.store import Store
+from copilot.tickets import TicketDesk, approve_refund_ticket, reject_refund_ticket
+from copilot.triage import triage_message
 
 DEFAULT_LOG_PATH = Path("logs/copilot.jsonl")
 
@@ -114,7 +117,7 @@ def run_chat(log_path: Path = DEFAULT_LOG_PATH) -> None:
         print(f"Startup error: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    store = Store()
+    store = Store(db_path=get_db_path())
     agent = build_agent(model, store, log_path=log_path)
     thread_id = uuid.uuid4().hex[:8]
 
@@ -214,12 +217,88 @@ def run_search(question: str) -> None:
     print(f"Cutoff: {search.min_score}  Result: {'FOUND' if found else 'NOT FOUND'}")
 
 
+def run_triage(message: str) -> None:
+    """Print how the AI and our rules sort one message (R19)."""
+    for field, value in triage_message(message, get_model()).model_dump().items():
+        print(f"{field:12s}: {value}")
+
+
+def _print_open_tickets(desk: TicketDesk) -> None:
+    tickets = desk.open_tickets()
+    print(f"Open tickets: {len(tickets)}")
+    for ticket in tickets:
+        order = ticket["order_id"] or "-"
+        print(
+            f"{ticket['ticket_id']}  {ticket['priority']:7s} {ticket['status']:20s}"
+            f" {ticket['customer_id']}  {order:8s} {ticket['summary']}"
+        )
+
+
+def run_staff(args: argparse.Namespace) -> None:
+    """Run one staff desk command (T11). Raises ValueError with a short reason if it fails."""
+    desk = TicketDesk(get_db_path())
+    if args.action == "tickets":
+        _print_open_tickets(desk)
+        return
+
+    ticket_id = args.ticket_id.strip().upper()
+    ticket = desk.get(ticket_id)
+    if ticket is None:
+        raise ValueError(f"There is no ticket {ticket_id}.")
+    if args.action == "ticket":
+        for field, value in ticket.items():
+            print(f"{field:14s}: {'-' if value in (None, '') else value}")
+        return
+
+    def log(event: str, **fields: Any) -> None:
+        log_event(DEFAULT_LOG_PATH, event, customer_id=ticket["customer_id"], **fields)
+
+    if args.action == "reply":
+        result = desk.reply(ticket_id, args.text)
+    elif args.action == "status":
+        result = desk.set_status(ticket_id, args.status)
+    elif args.action == "approve":
+        result = approve_refund_ticket(desk, Store(db_path=get_db_path()), ticket_id)
+    else:
+        result = reject_refund_ticket(desk, ticket_id, args.reason)
+    if not result["ok"]:
+        raise ValueError(f"{ticket_id}: {result['error']}")
+
+    if args.action in ("approve", "reject"):
+        reason = args.reason if args.action == "reject" else "Approved at the staff desk"
+        log("approval", tool="issue_refund", decision=args.action, reason=reason)
+    if "refund_id" in result:
+        log("refund_paid", refund_id=result["refund_id"], amount=result["amount"])
+        print(f"Paid Rs {result['amount']:,} ({result['refund_id']}).")
+    status = (desk.get(ticket_id) or ticket)["status"]
+    log("ticket_updated", ticket_id=ticket_id, status=status)
+    print(f"{ticket_id} is now {status}.")
+
+
+def _add_staff_commands(parser: argparse.ArgumentParser) -> None:
+    """Describe the staff commands: name, help text and inputs."""
+    actions = parser.add_subparsers(dest="action", required=True)
+    actions.add_parser("tickets", help="List open tickets, urgent first")
+    commands = {
+        "ticket": ("Show one ticket", None),
+        "reply": ("Reply to the customer", "text"),
+        "status": ("Change the status", "status"),
+        "approve": ("Approve and pay a refund ticket", None),
+        "reject": ("Reject a refund ticket", "reason"),
+    }
+    for name, (help_text, extra) in commands.items():
+        command = actions.add_parser(name, help=help_text)
+        command.add_argument("ticket_id", help="Ticket number, like T-0001")
+        if extra:
+            command.add_argument(extra)
+
+
 def _run_or_exit(command: Callable[[], None]) -> None:
-    """Run a help center command and show a short message instead of a long error."""
+    """Run a command and show a short message instead of a long error."""
     try:
         command()
     except Exception as exc:
-        print(f"Help center error: {exc}", file=sys.stderr)
+        print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
 
 
@@ -238,6 +317,11 @@ def main(argv: list[str] | None = None) -> None:
     search_parser = subparsers.add_parser("search", help="Search the help center, with scores")
     search_parser.add_argument("question", help="The question to search for")
 
+    triage_parser = subparsers.add_parser("triage", help="Sort one customer message")
+    triage_parser.add_argument("message", help="The customer's message")
+
+    _add_staff_commands(subparsers.add_parser("staff", help="Work on customer tickets"))
+
     args = parser.parse_args(argv)
     if args.command == "chat":
         run_chat()
@@ -247,6 +331,10 @@ def main(argv: list[str] | None = None) -> None:
         _run_or_exit(run_rebuild_index)
     elif args.command == "search":
         _run_or_exit(lambda: run_search(args.question))
+    elif args.command == "triage":
+        _run_or_exit(lambda: run_triage(args.message))
+    elif args.command == "staff":
+        _run_or_exit(lambda: run_staff(args))
 
 
 if __name__ == "__main__":

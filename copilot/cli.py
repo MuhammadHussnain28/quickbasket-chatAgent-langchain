@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,14 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
 from copilot.agent import build_agent
-from copilot.config import get_model
+from copilot.config import (
+    get_embeddings,
+    get_index_name,
+    get_min_score,
+    get_model,
+    get_vector_client,
+)
+from copilot.knowledge import HelpSearch, build_index
 from copilot.logs import log_event, summarize_logs
 from copilot.store import Store
 
@@ -183,6 +191,38 @@ def run_logs(last: int | None = None, log_path: Path = DEFAULT_LOG_PATH) -> None
         print(f"[{ts}] {level:7s} {event:20s} (chat={tid}) {details}")
 
 
+def run_rebuild_index() -> None:
+    """Rebuild the help center index from the pages in data/help (K5)."""
+    print("Rebuilding the help index. This takes a moment...")
+    counts = build_index(get_vector_client(), get_embeddings(), collection=get_index_name())
+    print(f"Pages: {counts['pages']}, chunks: {counts['chunks']}")
+
+
+def run_search(question: str) -> None:
+    """Print the 3 closest help chunks with their scores, to learn and to tune the cutoff."""
+    search = HelpSearch(
+        get_vector_client(),
+        get_embeddings(),
+        collection=get_index_name(),
+        min_score=get_min_score(),
+    )
+    results = search.top_chunks(question)
+    for number, result in enumerate(results, start=1):
+        body = result["text"].split("\n", 1)[-1].replace("\n", " ")
+        print(f"{number}. score {result['score']:.3f}  {result['source']}\n   {body}")
+    found = bool(results) and results[0]["score"] >= search.min_score
+    print(f"Cutoff: {search.min_score}  Result: {'FOUND' if found else 'NOT FOUND'}")
+
+
+def _run_or_exit(command: Callable[[], None]) -> None:
+    """Run a help center command and show a short message instead of a long error."""
+    try:
+        command()
+    except Exception as exc:
+        print(f"Help center error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
 def main(argv: list[str] | None = None) -> None:
     """Entry point for `python -m copilot.cli`."""
     parser = argparse.ArgumentParser(prog="copilot.cli", description="QuickBasket Support Copilot CLI")
@@ -193,11 +233,20 @@ def main(argv: list[str] | None = None) -> None:
     logs_parser = subparsers.add_parser("logs", help="View log summary or recent log lines")
     logs_parser.add_argument("--last", type=int, default=None, help="Show the last N log lines")
 
+    subparsers.add_parser("rebuild-index", help="Rebuild the help center index")
+
+    search_parser = subparsers.add_parser("search", help="Search the help center, with scores")
+    search_parser.add_argument("question", help="The question to search for")
+
     args = parser.parse_args(argv)
     if args.command == "chat":
         run_chat()
     elif args.command == "logs":
         run_logs(last=args.last)
+    elif args.command == "rebuild-index":
+        _run_or_exit(run_rebuild_index)
+    elif args.command == "search":
+        _run_or_exit(lambda: run_search(args.question))
 
 
 if __name__ == "__main__":

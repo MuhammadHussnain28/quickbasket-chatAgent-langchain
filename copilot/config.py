@@ -136,6 +136,12 @@ def get_min_score() -> float:
         raise RuntimeError(f"Invalid MIN_SCORE value {raw!r}; expected a number like 0.69.") from exc
 
 
+def get_frontend_origin() -> str:
+    """Return the web page address that may call the backend from a browser (A10)."""
+    load_dotenv()
+    return os.getenv("FRONTEND_ORIGIN", "").strip() or "http://localhost:3000"
+
+
 def check_model() -> None:
     """Make one real call to the chat model and print its reply."""
     response = get_model().invoke("Reply with one short sentence confirming you are ready.")

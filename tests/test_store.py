@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from copilot.safety import mask_pii
@@ -310,3 +311,26 @@ def test_R18a_stores_keep_isolated_refunds_and_tickets() -> None:
     assert len(store_a.list_tickets()) == 1
     assert store_b.list_refunds() == []
     assert store_b.list_tickets() == []
+
+
+def test_X3a_refunds_survive_a_restart(tmp_path: Path) -> None:
+    path = tmp_path / "test.db"
+    first = Store(today="2026-12-21", db_path=path)
+    assert first.issue_refund("QB-1001", "F-102", "damaged")["refund_id"] == "RF-0001"
+    first.create_ticket("Rider was rude", "complaint", "high")
+    reopened = Store(today="2026-12-21", db_path=path)
+    assert [r["amount"] for r in reopened.list_refunds()] == [520]
+    assert [t["ticket_id"] for t in reopened.list_tickets()] == ["T-0001"]
+    assert reopened.issue_refund("QB-1001", "F-102", "damaged")["ok"] is False
+    assert reopened.issue_refund("QB-1003", "E-401", "damaged")["refund_id"] == "RF-0002"
+
+
+def test_X3b_two_programs_never_pay_the_same_item_twice(tmp_path: Path) -> None:
+    stores = [Store(today="2026-12-21", db_path=tmp_path / "test.db") for _ in range(2)]
+    with ThreadPoolExecutor(8) as pool:
+        results = list(
+            pool.map(lambda n: stores[n % 2].issue_refund("QB-1003", "e-401", "damaged"), range(20))
+        )
+    assert sum(result["ok"] for result in results) == 1
+    assert len(stores[0].list_refunds()) == 1
+    assert stores[1].check_refund("QB-1003", "E-401", "damaged")["eligible"] is False

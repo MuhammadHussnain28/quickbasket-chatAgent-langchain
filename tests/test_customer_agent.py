@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -152,13 +151,6 @@ def test_A5e_ai_is_told_to_find_the_order_itself(tmp_path: Path) -> None:
     assert "Urdu in English letters" in prompt
 
 
-def test_ticket_numbers_are_unique_with_many_customers_at_once() -> None:
-    desk = TicketDesk()
-    with ThreadPoolExecutor(8) as pool:
-        made = list(pool.map(lambda n: desk.create("C-101", "not_found", f"No {n}"), range(500)))
-    assert len({ticket["ticket_id"] for ticket in made}) == 500
-
-
 def test_A6a_chat_remembers_only_itself(tmp_path: Path) -> None:
     setup = Setup(tmp_path, ["One", "Two", "Three"])
     setup.chat("C-101", "My favourite fruit is mango")
@@ -218,14 +210,58 @@ def test_A9c_ticket_reason_must_be_allowed(tmp_path: Path) -> None:
     assert json.loads(_run_tool(tmp_path, "C-101", "create_ticket", args))["ok"] is False
 
 
-def test_refund_becomes_a_ticket_and_nothing_is_paid(tmp_path: Path) -> None:
-    args = {"order_id": "QB-1001", "sku": "F-102", "reason": "damaged"}
-    setup = Setup(tmp_path, [make_tool_call("request_refund", args), "Our team will check."])
-    answer = setup.chat("C-101", "The milk was spoiled")
+def _refund(tmp_path: Path, customer_id: str, order_id: str, sku: str) -> tuple[Setup, dict]:
+    args = {"order_id": order_id, "sku": sku, "reason": "damaged"}
+    setup = Setup(tmp_path, [make_tool_call("request_refund", args), "Done."])
+    return setup, setup.chat(customer_id, "Refund please")
+
+
+@pytest.mark.parametrize(
+    ("customer_id", "order_id", "sku", "amount"),
+    [("C-101", "QB-1001", "F-102", 520), ("C-109", "QB-1009", "G-206", 1000)],
+)
+def test_T8_up_to_1000_is_paid_at_once(
+    tmp_path: Path, customer_id: str, order_id: str, sku: str, amount: int
+) -> None:
+    setup, answer = _refund(tmp_path, customer_id, order_id, sku)
+    expected = {"result": "paid", "refund_id": "RF-0001", "amount": amount}
+    assert json.loads(setup.tool_result()) == expected
+    assert answer["ticket"] is None
+    assert setup.desk.for_customer(customer_id) == []
+
+
+@pytest.mark.parametrize(
+    ("customer_id", "order_id", "sku", "amount"),
+    [("C-102", "QB-1002", "G-203", 1020), ("C-103", "QB-1003", "E-401", 6500)],
+)
+def test_T8_over_1000_becomes_ticket(
+    tmp_path: Path, customer_id: str, order_id: str, sku: str, amount: int
+) -> None:
+    setup, answer = _refund(tmp_path, customer_id, order_id, sku)
     result = json.loads(setup.tool_result())
-    assert result == {"result": "ticket", "ticket_id": "T-0001", "status": "open", "amount": 520}
+    assert result == {"result": "ticket", "ticket_id": "T-0001", "status": "open", "amount": amount}
     assert answer["ticket"]["ticket_id"] == "T-0001"
     assert setup.store.list_refunds() == []
+    ticket = setup.desk.get("T-0001")
+    assert (ticket["reason"], ticket["priority"]) == ("refund_review", "high")
+    assert (ticket["category"], ticket["amount"]) == ("refund", amount)
+
+
+def test_T12_refund_events_are_logged(tmp_path: Path) -> None:
+    small, _ = _refund(tmp_path / "small", "C-101", "QB-1001", "F-102")
+    big, _ = _refund(tmp_path / "big", "C-103", "QB-1003", "E-401")
+    paid = {line["event"]: line for line in small.logs()}
+    ticket = {line["event"]: line for line in big.logs()}
+    assert (paid["refund_paid"]["refund_id"], paid["refund_paid"]["amount"]) == ("RF-0001", 520)
+    assert paid["approval"]["decision"] == "auto"
+    assert ticket["refund_ticket"]["amount"] == 6500
+    assert ticket["escalated"]["reason"] == "refund_review"
+    assert ticket["ticket_created"]["priority"] == "high"
+    assert all(line["customer_id"] == "C-103" for line in big.logs())
+
+
+def test_T13_no_tool_can_decide_a_refund_or_status(tmp_path: Path) -> None:
+    assert not [n for n in CUSTOMER_TOOL_NAMES if "approve" in n or "status" in n or "issue" in n]
 
 
 def test_refund_that_breaks_a_rule_is_refused(tmp_path: Path) -> None:

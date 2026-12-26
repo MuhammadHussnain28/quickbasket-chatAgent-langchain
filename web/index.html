@@ -21,7 +21,7 @@
   <!-- Login -->
   <main class="login" id="login-screen" hidden>
     <div class="login__side">
-      <p class="wordmark">QuickBasket</p>
+      <p class="wordmark"><img src="mark.svg" width="50" height="52" alt="">QuickBasket</p>
       <div class="login__body">
         <h1 class="login__title">Something wrong with your basket?</h1>
         <p class="lead">Log in and ask about an order, a refund or a delivery.</p>
@@ -40,19 +40,22 @@
           <p class="login__hint">Your customer ID is in your order SMS.</p>
         </form>
       </div>
-      <p class="credit">Photograph: <a href="https://commons.wikimedia.org/wiki/File:Winterswijk_(NL),_Wochenmarkt_--_2016_--_4139.jpg">Dietmar Rabich</a>, CC BY-SA 4.0</p>
+      <p class="credit">Photographs: <a href="https://commons.wikimedia.org/wiki/File:Organic_home-grown_tomatoes_-_unripe_to_ripe.jpg">Michal Klajban</a>, <a href="https://commons.wikimedia.org/wiki/File:Leite_cru.jpg">Antíacg</a>, <a href="https://commons.wikimedia.org/wiki/File:Home_made_sour_dough_bread.jpg">Tomascastelazo</a>, <a href="https://commons.wikimedia.org/wiki/File:Haden_Vintage_Kettle.jpg">Haden Appliance</a>, <a href="https://commons.wikimedia.org/wiki/File:Egg_cartons_with_chicken_eggs_02.jpg">Krzysztof Golik</a>, <a href="https://commons.wikimedia.org/wiki/File:Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg">Dietmar Rabich</a>. All CC BY-SA 4.0.</p>
     </div>
-    <div class="login__photo" data-slot="stall">
-      <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg/1280px-Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg"
-           srcset="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg/960px-Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg 960w, https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg/1280px-Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg 1280w, https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg/1920px-Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg 1920w"
-           sizes="(min-width: 60rem) 50vw, 100vw" width="5472" height="3648" alt="Wooden market crates heaped with bright oranges" referrerpolicy="no-referrer">
+    <div class="shelf">
+      <div class="shelf__item shelf__item--tomatoes" data-slot="tomatoes"><img src="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c3/Organic_home-grown_tomatoes_-_unripe_to_ripe.jpg/960px-Organic_home-grown_tomatoes_-_unripe_to_ripe.jpg" width="3130" height="3130" alt="Tomatoes from green to red, laid out in rings" referrerpolicy="no-referrer"></div>
+      <div class="shelf__item shelf__item--milk" data-slot="milk"><img src="https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Leite_cru.jpg/500px-Leite_cru.jpg" width="900" height="1600" alt="Two bottles of milk" referrerpolicy="no-referrer"></div>
+      <div class="shelf__item shelf__item--bread" data-slot="bread"><img src="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3b/Home_made_sour_dough_bread.jpg/960px-Home_made_sour_dough_bread.jpg" width="8688" height="5607" alt="Bread rolls dusted with flour" referrerpolicy="no-referrer"></div>
+      <div class="shelf__item shelf__item--kettle" data-slot="kettle"><img src="https://upload.wikimedia.org/wikipedia/commons/thumb/4/4d/Haden_Vintage_Kettle.jpg/960px-Haden_Vintage_Kettle.jpg" width="5006" height="3168" alt="A cream coloured electric kettle" referrerpolicy="no-referrer"></div>
+      <div class="shelf__item shelf__item--eggs" data-slot="eggs"><img src="https://upload.wikimedia.org/wikipedia/commons/thumb/4/4c/Egg_cartons_with_chicken_eggs_02.jpg/960px-Egg_cartons_with_chicken_eggs_02.jpg" width="3419" height="1820" alt="Brown eggs in a green carton" referrerpolicy="no-referrer"></div>
+      <div class="shelf__item shelf__item--oranges" data-slot="oranges"><img src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg/960px-Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg" width="5472" height="3648" alt="Crates heaped with oranges" referrerpolicy="no-referrer"></div>
     </div>
   </main>
 
   <!-- Chat and tickets -->
   <div class="app" id="app-screen" hidden>
     <header class="bar">
-      <p class="wordmark">QuickBasket</p>
+      <p class="wordmark"><img src="mark.svg" width="50" height="52" alt="">QuickBasket</p>
       <nav class="tabs" aria-label="Sections">
         <a href="#chat" id="tab-chat">Chat</a>
         <a href="#tickets" id="tab-tickets">My tickets</a>

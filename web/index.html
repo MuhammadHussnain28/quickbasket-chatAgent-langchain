@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <!-- Only our own scripts may run, and data may go only to our own address (W8). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://upload.wikimedia.org; form-action 'self'; base-uri 'none'">
+  <meta name="description" content="Ask QuickBasket about your order, a refund or a delivery in Karachi.">
+  <meta name="theme-color" content="#005a2c">
+  <title>QuickBasket help</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@800&family=Manrope:wght@500;700&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+
+  <noscript><p class="noscript">This page needs JavaScript. Please turn it on and reload.</p></noscript>
+
+  <!-- Login -->
+  <main class="login" id="login-screen" hidden>
+    <div class="login__side">
+      <p class="wordmark">QuickBasket</p>
+      <div class="login__body">
+        <h1 class="login__title">Something wrong with your basket?</h1>
+        <p class="lead">Log in and ask about an order, a refund or a delivery.</p>
+
+        <form class="login__form" id="login-form" novalidate>
+          <div class="field">
+            <label for="customer-id">Customer ID</label>
+            <input id="customer-id" name="customer-id" type="text" placeholder="C-101" autocomplete="username" autocapitalize="characters" spellcheck="false" maxlength="20" aria-describedby="login-message">
+          </div>
+          <div class="field">
+            <label for="last4">Last 4 digits of your phone</label>
+            <input id="last4" name="last4" type="text" inputmode="numeric" autocomplete="off" maxlength="4" aria-describedby="login-message">
+          </div>
+          <button class="btn btn--primary" type="submit" id="login-button">Log in</button>
+          <p class="login__message" id="login-message" role="alert"></p>
+          <p class="login__hint">Your customer ID is in your order SMS.</p>
+        </form>
+      </div>
+      <p class="credit">Photograph: <a href="https://commons.wikimedia.org/wiki/File:Winterswijk_(NL),_Wochenmarkt_--_2016_--_4139.jpg">Dietmar Rabich</a>, CC BY-SA 4.0</p>
+    </div>
+    <div class="login__photo" data-slot="stall">
+      <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg/1280px-Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg"
+           srcset="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg/960px-Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg 960w, https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg/1280px-Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg 1280w, https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg/1920px-Winterswijk_%28NL%29%2C_Wochenmarkt_--_2016_--_4139.jpg 1920w"
+           sizes="(min-width: 60rem) 50vw, 100vw" width="5472" height="3648" alt="Wooden market crates heaped with bright oranges" referrerpolicy="no-referrer">
+    </div>
+  </main>
+
+  <!-- Chat and tickets -->
+  <div class="app" id="app-screen" hidden>
+    <header class="bar">
+      <p class="wordmark">QuickBasket</p>
+      <nav class="tabs" aria-label="Sections">
+        <a href="#chat" id="tab-chat">Chat</a>
+        <a href="#tickets" id="tab-tickets">My tickets</a>
+      </nav>
+      <p class="bar__who" id="customer-name"></p>
+      <button class="btn btn--quiet" type="button" id="logout-button">Log out</button>
+    </header>
+
+    <main class="sheet" id="chat-view" aria-labelledby="chat-title">
+      <div class="sheet__head">
+        <h1 id="chat-title">Your chat</h1>
+        <button class="btn btn--paper" type="button" id="new-chat-button">New chat</button>
+      </div>
+
+      <div class="log" id="log" tabindex="0" role="log" aria-label="Conversation">
+        <div class="welcome" id="welcome">
+          <h2 class="welcome__title" id="welcome-title"></h2>
+          <p>Write in English, Urdu or Roman Urdu, or start with one of these.</p>
+          <ul class="starters" id="starters">
+            <li><button type="button">Where is my order?</button></li>
+            <li><button type="button">I want a refund</button></li>
+            <li><button type="button">How much is delivery?</button></li>
+            <li><button type="button">Can I pay with card?</button></li>
+          </ul>
+        </div>
+        <ol class="messages" id="messages"></ol>
+        <p class="typing" id="typing" role="status" hidden></p>
+      </div>
+
+      <form class="composer" id="composer">
+        <label class="visually-hidden" for="message">Your message</label>
+        <textarea id="message" name="message" rows="1" dir="auto" placeholder="Write your message" aria-describedby="message-note"></textarea>
+        <button class="btn btn--primary" type="submit" id="send-button">Send</button>
+        <p class="composer__note" id="message-note" aria-live="polite"></p>
+        <button class="textlink" type="button" id="person-button">Talk to a person</button>
+      </form>
+    </main>
+
+    <aside class="tickets" id="tickets-view" aria-labelledby="tickets-title">
+      <h2 id="tickets-title">My tickets</h2>
+      <div id="tickets" aria-live="polite"></div>
+    </aside>
+  </div>
+
+</body>
+</html>

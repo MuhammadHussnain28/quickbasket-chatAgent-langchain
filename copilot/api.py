@@ -10,6 +10,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
 
@@ -37,6 +38,8 @@ from copilot.safety import check_input
 from copilot.store import Store
 from copilot.tickets import TicketDesk, chat_summary, detect_handover, hand_over
 from copilot.triage import find_order_id
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
 class LoginRequest(BaseModel):
@@ -192,4 +195,6 @@ def create_app(
     def my_tickets(customer_id: Annotated[str, Depends(session_customer)]) -> dict[str, Any]:
         return {"tickets": tickets.for_customer(customer_id)}
 
+    # The website itself. Last, so that every /api address above wins.
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
     return app

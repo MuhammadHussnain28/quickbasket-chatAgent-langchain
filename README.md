@@ -32,8 +32,21 @@ QuickBasket Support Copilot is a LangChain 1.x terminal support assistant for Qu
    uv run python -m copilot.cli logs --last 20
    ```
 
+5. Start the customer website (Phase 2), then open http://localhost:8000:
+   ```bash
+   uv run python -m copilot.cli rebuild-index
+   uv run uvicorn copilot.api:create_app --factory --reload
+   ```
+   The first command is needed once, and again after a help page changes. Demo login: `C-101` with `4567`.
+6. Staff work on customer tickets in a second terminal:
+   ```bash
+   uv run python -m copilot.cli staff tickets
+   uv run python -m copilot.cli staff approve T-0001
+   uv run python -m copilot.cli staff reject T-0001 "reason for the customer"
+   ```
+
 ## How to run the tests
-Run all 48 offline unit tests (uses `tests/fakes.py`, no API key or internet needed):
+Run all offline unit tests (uses `tests/fakes.py`, no API key or internet needed):
 ```bash
 uv run pytest -v
 ```

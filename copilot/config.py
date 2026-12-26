@@ -129,11 +129,11 @@ def get_index_name() -> str:
 def get_min_score() -> float:
     """Return the search cutoff: a best score below it means 'not found' (K7)."""
     load_dotenv()
-    raw = os.getenv("MIN_SCORE", "").strip() or "0.6"
+    raw = os.getenv("MIN_SCORE", "").strip() or "0.69"
     try:
         return float(raw)
     except ValueError as exc:
-        raise RuntimeError(f"Invalid MIN_SCORE value {raw!r}; expected a number like 0.6.") from exc
+        raise RuntimeError(f"Invalid MIN_SCORE value {raw!r}; expected a number like 0.69.") from exc
 
 
 def check_model() -> None:

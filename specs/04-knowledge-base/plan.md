@@ -78,6 +78,23 @@ Terminal only:
 
 ## 7. Risks
 - **Fake embeddings have no meaning.** Tests prove that the code is right, not that the search is good. The real check uses the 20 questions in `evals/help_cases.jsonl` and the 10 in `evals/handover_cases.jsonl`.
-- **The cutoff of 0.6 may not fit Gemini's scores.** We print the scores of good and bad questions and then choose.
+- **The cutoff of 0.6 may not fit Gemini's scores.** We print the scores of good and bad questions and then choose. Result: section 8.
 - **Pinecone needs a moment before new records can be searched.** The rebuild waits until all records are counted.
 - **For a few seconds during a rebuild there is no index.** Searches then answer "cannot be reached" (K8).
+
+## 8. Choosing the cutoff (measured 2026-12-26 with gemini-embedding-001, 768 numbers)
+The expected page was among the 3 results for 20 of 20 help questions, before any cutoff.
+
+| Questions | Lowest best score | Highest best score |
+|---|---|---|
+| 20 the help center can answer | 0.640 (next lowest 0.701) | 0.777 |
+| 10 it cannot answer | 0.563 | 0.679 |
+
+| Cutoff | Good questions kept | Unanswerable questions rejected |
+|---|---|---|
+| 0.60 | 20 of 20 | 4 of 10 |
+| 0.67 | 19 of 20 | 8 of 10 |
+| **0.69** | **19 of 20** | **10 of 10** |
+| 0.72 | 16 of 20 | 10 of 10 |
+
+We use **0.69**. The one good question we lose is "Can you deliver to Hawke's Bay?" (0.640). It becomes "not found", which is safer than a made-up answer. The sample is small, so check it again when the pages or the embedding model change.

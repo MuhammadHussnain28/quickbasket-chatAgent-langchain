@@ -13,3 +13,9 @@ __pycache__/
 logs/
 
 .DS_Store
+
+phase-2(in_gitignore)/
+
+# Phase 2: database and local search files
+db/
+qdrant_data/

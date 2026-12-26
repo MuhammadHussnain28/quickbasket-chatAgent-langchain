@@ -33,6 +33,7 @@ from copilot.safety import (
     EMAIL_PATTERN,
     PHONE_PATTERN,
     check_input,
+    mask_keys,
     mask_pii,
 )
 from copilot.store import Store
@@ -200,7 +201,7 @@ class _LoggingAndToolErrorMiddleware(AgentMiddleware):
             )
             return ToolMessage(
                 content=(
-                    f"{TOOL_ERROR_START} {tool_name}: {exc}. "
+                    f"{TOOL_ERROR_START} {tool_name}: {mask_keys(str(exc))}. "
                     "Please apologize to the customer and offer to create a support ticket."
                 ),
                 tool_call_id=call_id,

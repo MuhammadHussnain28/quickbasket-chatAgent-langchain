@@ -17,6 +17,9 @@ _CNIC_RE = re.compile(CNIC_PATTERN)
 _EMAIL_RE = re.compile(EMAIL_PATTERN)
 _PHONE_RE = re.compile(PHONE_PATTERN)
 
+# How the keys of Groq, Google and Pinecone start (G18).
+_KEY_RE = re.compile(r"(?:gsk_|AIza|pcsk_)[A-Za-z0-9_-]{16,}")
+
 CANARY_TOKEN = "QB-SECRET-7731"
 BLOCKED_REPLY = (
     "Sorry, I can't help with that. I can help with your QuickBasket orders, "
@@ -58,6 +61,11 @@ def mask_pii(text: str) -> str:
     masked = _EMAIL_RE.sub("[EMAIL]", masked)
     masked = _PHONE_RE.sub("[PHONE]", masked)
     return masked
+
+
+def mask_keys(text: str) -> str:
+    """Hide anything that looks like one of our API keys (G18)."""
+    return _KEY_RE.sub("[KEY]", text)
 
 
 def check_input(text: str) -> str | None:

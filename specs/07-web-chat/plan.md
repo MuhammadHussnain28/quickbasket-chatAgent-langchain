@@ -31,7 +31,8 @@ In the browser's session storage (gone when the tab closes): token, name, custom
 ## 5. Screens
 - **Look:** deep green, like a vegetable stall; the chat on one sheet of warm-white paper; peach only on the main button. Round, heavy Gabarito for titles and ticket numbers, Manrope for text.
 - **Remembered for:** the ticket slip, like a token from a shop counter, with a big number and a torn edge.
-- **Login:** title, one sentence and the form on the left; a crate of oranges on the right. On a phone the photo becomes a strip on top.
+- **Login:** title, one sentence and the form on the left; a wall of six photos on the right, from the market to the kitchen (v2: it was one crate of oranges, which did not show that we also sell home items). On a phone three of them become a strip on top.
+- **Icon:** a shopping basket that is also a chat bubble.
 - **Chat:** the customer's words in green, the assistant's as plain text on the paper. Four real questions to start with.
 - **My tickets:** always visible beside the chat on a wide screen; a second tab on a phone.
 

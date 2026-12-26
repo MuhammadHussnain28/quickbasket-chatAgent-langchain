@@ -148,6 +148,15 @@ def get_frontend_origin() -> str:
     return os.getenv("FRONTEND_ORIGIN", "").strip() or "http://localhost:3000"
 
 
+def get_max_messages() -> int:
+    """Return how many messages a customer may send in 10 minutes (G15)."""
+    load_dotenv()
+    raw = os.getenv("MAX_MESSAGES_PER_10_MIN", "").strip() or "20"
+    if not raw.isdigit() or int(raw) == 0:
+        raise RuntimeError(f"Invalid MAX_MESSAGES_PER_10_MIN value {raw!r}; expected 1 or more.")
+    return int(raw)
+
+
 def check_model() -> None:
     """Make one real call to the chat model and print its reply."""
     response = get_model().invoke("Reply with one short sentence confirming you are ready.")

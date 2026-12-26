@@ -9,6 +9,8 @@ from typing import Any
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
 from langchain_core.rate_limiters import InMemoryRateLimiter
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from pinecone import Pinecone
 
 
 def store_today() -> str:
@@ -63,7 +65,7 @@ def get_model() -> Any:
     model_name = os.getenv("MODEL", "").strip()
     if not model_name:
         raise RuntimeError(
-            "Missing MODEL. Set MODEL in .env (for example: groq:llama-3.3-70b-versatile)."
+            "Missing MODEL. Set MODEL in .env (for example: groq:openai/gpt-oss-120b)."
         )
 
     _require_api_key(model_name)
@@ -83,12 +85,63 @@ def get_model() -> Any:
     )
 
 
-def main() -> None:
-    """Make one real call to the configured model and print its reply."""
+def _require_setting(name: str, where: str) -> str:
+    """Return a required setting, or stop with a clear message saying where to get it."""
+    value = os.getenv(name, "").strip()
+    if not value:
+        raise RuntimeError(f"Missing {name}. Add it to your .env file. Get it from {where}.")
+    return value
+
+
+def get_embedding_dim() -> int:
+    """Return how many numbers each embedding has (EMBEDDING_DIM, default 768)."""
+    load_dotenv()
+    raw = os.getenv("EMBEDDING_DIM", "768").strip()
+    if not raw.isdigit() or int(raw) == 0:
+        raise RuntimeError(f"Invalid EMBEDDING_DIM value {raw!r}; expected a number like 768.")
+    return int(raw)
+
+
+def get_embeddings() -> GoogleGenerativeAIEmbeddings:
+    """Create the embedding model that turns text into numbers (P3, K3)."""
+    load_dotenv()
+    api_key = _require_setting("GOOGLE_API_KEY", "https://aistudio.google.com/apikey")
+    model_name = os.getenv("EMBEDDING_MODEL", "").strip() or "gemini-embedding-001"
+    return GoogleGenerativeAIEmbeddings(
+        model=model_name,
+        google_api_key=api_key,
+        output_dimensionality=get_embedding_dim(),
+    )
+
+
+def get_vector_client() -> Pinecone:
+    """Create the client for Pinecone, our online vector database (P3, K4)."""
+    load_dotenv()
+    return Pinecone(api_key=_require_setting("PINECONE_API_KEY", "https://app.pinecone.io"))
+
+
+def check_model() -> None:
+    """Make one real call to the chat model and print its reply."""
+    response = get_model().invoke("Reply with one short sentence confirming you are ready.")
+    print(response.content)
+
+
+def check_rag() -> None:
+    """Make one real embedding and one real Pinecone call, and print the results."""
+    vector = get_embeddings().embed_query("How much is delivery?")
+    print(f"Embedding length: {len(vector)}")
+    get_vector_client().list_indexes()
+    print("Pinecone OK")
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Check the chat model, or the embeddings and Pinecone when called with 'rag'."""
+    args = sys.argv[1:] if argv is None else argv
     try:
-        model = get_model()
-        response = model.invoke("Reply with one short sentence confirming you are ready.")
-        print(response.content)
+        if args == ["rag"]:
+            check_rag()
+        else:
+            check_model()
     except Exception as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         sys.exit(1)

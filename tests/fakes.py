@@ -6,10 +6,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
+from langchain_core.vectorstores import InMemoryVectorStore
 from pydantic import Field, PrivateAttr
 
 
@@ -24,6 +26,16 @@ def make_tool_call(
         content=content,
         tool_calls=[{"name": name, "args": args, "id": call_id, "type": "tool_call"}],
     )
+
+
+def fake_embeddings() -> DeterministicFakeEmbedding:
+    """Return offline embeddings: the same text always gives the same 64 numbers."""
+    return DeterministicFakeEmbedding(size=64)
+
+
+def memory_vector_store() -> InMemoryVectorStore:
+    """Return an empty in-memory vector store that stands in for Pinecone in tests."""
+    return InMemoryVectorStore(fake_embeddings())
 
 
 class FakeChatModel(BaseChatModel):

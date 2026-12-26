@@ -141,7 +141,9 @@ def main() -> None:
     """Run what is missing, save it, and write the report."""
     parser = argparse.ArgumentParser(description="Phase 2 evals with the real AI")
     parser.add_argument("--fresh", action="store_true", help="Ask every question again")
-    fresh = parser.parse_args().fresh
+    parser.add_argument("--only", nargs="+", help="Only these IDs, like: H N03 X05")
+    args = parser.parse_args()
+    fresh, only = args.fresh, tuple(args.only or ("",))  # every ID starts with ""
     saved = {} if fresh or not SAVED.exists() else json.loads(SAVED.read_text(encoding="utf-8"))
     SAVED.parent.mkdir(exist_ok=True)
 
@@ -155,11 +157,12 @@ def main() -> None:
     try:
         for (title, cases, _), (_, _, run_case) in zip(parts, tests, strict=True):
             for case in cases:
-                if case["id"] not in saved:
+                if case["id"] not in saved and case["id"].startswith(only):
                     saved[case["id"]] = run_case(case)
                     SAVED.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
                     print(case["id"], "PASS" if saved[case["id"]]["ok"] else "FAIL", flush=True)
-            print(f"{title}: {score([saved[case['id']] for case in cases])}", flush=True)
+            done = [saved[case["id"]] for case in cases if case["id"] in saved]
+            print(f"{title}: {score(done)}, {len(cases) - len(done)} not run", flush=True)
     except ConnectionError as exc:
         print(f"Stopped: {exc} Run the same command again later to continue.")
     write_report(parts)

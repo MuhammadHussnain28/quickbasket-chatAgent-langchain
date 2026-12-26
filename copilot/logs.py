@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from copilot.safety import mask_pii
+
+
+# Lets one thread write at a time, so lines from two chats never mix. Holds no data.
+_WRITE_LOCK = threading.Lock()
 
 
 def _sanitize_value(value: Any) -> Any:
@@ -48,7 +53,7 @@ def log_event(
             sanitized = sanitized[:limit]
         entry[key] = sanitized
 
-    with target.open("a", encoding="utf-8") as handle:
+    with _WRITE_LOCK, target.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
 
     return entry

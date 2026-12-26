@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from copilot.safety import mask_pii
@@ -25,6 +26,7 @@ class TicketDesk:
 
     def __init__(self) -> None:
         self._tickets: dict[str, dict[str, Any]] = {}
+        self._lock = threading.Lock()  # two customers can never get the same number
 
     def create(
         self,
@@ -41,19 +43,20 @@ class TicketDesk:
             return {"ok": False, "error": f"Unknown reason '{reason}'."}
         if not 1 <= len(clean_summary) <= 200:
             return {"ok": False, "error": "The summary must have 1 to 200 characters."}
-        ticket_id = f"T-{len(self._tickets) + 1:04d}"
-        self._tickets[ticket_id] = {
-            "ticket_id": ticket_id,
-            "customer_id": customer_id,
-            "order_id": order_id,
-            "category": category,
-            "priority": REASONS[reason],
-            "status": "open",
-            "reason": reason,
-            "summary": clean_summary,
-            "staff_reply": "",
-            **(refund or {}),
-        }
+        with self._lock:
+            ticket_id = f"T-{len(self._tickets) + 1:04d}"
+            self._tickets[ticket_id] = {
+                "ticket_id": ticket_id,
+                "customer_id": customer_id,
+                "order_id": order_id,
+                "category": category,
+                "priority": REASONS[reason],
+                "status": "open",
+                "reason": reason,
+                "summary": clean_summary,
+                "staff_reply": "",
+                **(refund or {}),
+            }
         return {"ok": True, "ticket_id": ticket_id, "status": "open", "existing": False}
 
     def get(self, ticket_id: str) -> dict[str, Any] | None:

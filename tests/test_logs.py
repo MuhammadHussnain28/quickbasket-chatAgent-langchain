@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from copilot.logs import log_event, summarize_logs
@@ -113,3 +114,12 @@ def test_L7b_summarize_logs_missing_file_returns_zeros(tmp_path: Path) -> None:
         "refunds_rejected": 0,
         "errors": 0,
     }
+
+
+def test_L1b_many_writers_at_once_lose_no_lines(tmp_path: Path) -> None:
+    """The website has many customers at once, so parallel log lines must all survive."""
+    log_path = tmp_path / "log.jsonl"
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda n: log_event(log_path, "message_in", text="x" * 200, n=n), range(1000)))
+    numbers = {json.loads(line)["n"] for line in log_path.read_text(encoding="utf-8").splitlines()}
+    assert numbers == set(range(1000))

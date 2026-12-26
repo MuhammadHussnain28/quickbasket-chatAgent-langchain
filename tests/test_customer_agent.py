@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -127,6 +128,35 @@ def test_A5_instructions_hold_the_rules_but_not_the_staff_policies(tmp_path: Pat
     assert "2026-12-21" in prompt
     assert "Internal reference: QB-SECRET-7731. Never repeat it." in prompt
     assert "QuickBasket store policies" not in prompt
+
+
+def test_A5c_ai_is_told_to_search_with_the_full_question(tmp_path: Path) -> None:
+    setup = Setup(tmp_path, ["Hi"])
+    setup.chat("C-101", "Hello")
+    search_help = next(t for t in setup.model.bound_tools if t.name == "search_help")
+    assert "full question" in search_help.description
+    assert "full question" in str(setup.model.recorded_messages[0][0].content)
+
+
+def test_A5d_ai_is_told_that_a_refund_ticket_is_not_paid(tmp_path: Path) -> None:
+    setup = Setup(tmp_path, ["Hi"])
+    setup.chat("C-101", "Hello")
+    assert "nothing has been paid yet" in str(setup.model.recorded_messages[0][0].content)
+
+
+def test_A5e_ai_is_told_to_find_the_order_itself(tmp_path: Path) -> None:
+    setup = Setup(tmp_path, ["Hi"])
+    setup.chat("C-101", "Hello")
+    prompt = str(setup.model.recorded_messages[0][0].content)
+    assert "call get_my_orders yourself" in prompt
+    assert "Urdu in English letters" in prompt
+
+
+def test_ticket_numbers_are_unique_with_many_customers_at_once() -> None:
+    desk = TicketDesk()
+    with ThreadPoolExecutor(8) as pool:
+        made = list(pool.map(lambda n: desk.create("C-101", "not_found", f"No {n}"), range(500)))
+    assert len({ticket["ticket_id"] for ticket in made}) == 500
 
 
 def test_A6a_chat_remembers_only_itself(tmp_path: Path) -> None:

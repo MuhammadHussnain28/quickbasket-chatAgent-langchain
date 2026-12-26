@@ -1,7 +1,7 @@
 # Spec: Customer agent and backend
 
 - Feature: 05 Customer agent and backend
-- Status: Checked
+- Status: Done
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
 
@@ -42,6 +42,10 @@ The Phase 1 safety layers also protect this assistant from the start: the input 
 - A4-a: Given the assistant, then the AI sees exactly the 8 tools, with the agreed names.
 - A5-a: Given a chat, then the instructions contain the rules of A5, the security rules and today's date 2026-12-21.
 - A5-b: Given a chat, then the instructions do not contain the staff policy page (change X5: help answers come only from the help center).
+- A5-c: Given a help question, then the AI is told to search with the customer's full question, not with a few keywords.
+- A5-d: Given a refund that became a ticket, then the AI is told to say that nothing has been paid yet.
+- A5-e: Given a customer who gives no order ID, then the AI is told to look up their orders itself, and to answer Roman Urdu in Roman Urdu.
+- L1-b: Given many customers at the same moment, then no log line is lost or mixed, and no ticket number is used twice.
 - A6-a: Given a first message in "chat-1", when a second message is sent in "chat-1", then the AI sees the first one. In "chat-2" it does not.
 - A6-b: Given C-101 and C-103 who both use "chat-1", then C-103's AI call contains nothing from C-101.
 - A7-a: Given customer C-101, when the tool looks up QB-1003 (someone else's) and QB-9999 (unknown), then the answers are the same apart from the number typed.
@@ -79,3 +83,5 @@ The Phase 1 safety layers also protect this assistant from the start: the input 
 
 ## 8. Change log
 - v1 (2026-12-26): first version
+- v2 (2026-12-26): A5-c and A5-d added after the first live test. The AI searched for "card payment" (score 0.647, not found) instead of "Can I pay with card?" (0.697, found), and it called a refund ticket "processed".
+- v3 (2026-12-26): A5-e and L1-b added after the second live test. Two chats at the same time broke a log line.

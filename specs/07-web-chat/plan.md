@@ -31,7 +31,7 @@ In the browser's session storage (gone when the tab closes): token, name, custom
 ## 5. Screens
 - **Look:** deep green, like a vegetable stall; the chat on one sheet of warm-white paper; peach only on the main button. Round, heavy Gabarito for titles and ticket numbers, Manrope for text.
 - **Remembered for:** the ticket slip, like a token from a shop counter, with a big number and a torn edge.
-- **Login:** title, one sentence and the form on the left; six products on the right, cut out on the shop's own colours (v3: the first versions were snapshots with six different lights and backgrounds, and did not look like one brand). On a phone three of them become a strip on top.
+- **Login:** title, one sentence and the form on the left; one collage of six photos on the right, from the market to the kitchen. The photos overlap, share one warm tone, and each has a ring in the page's green (v4, chosen by the project owner). On a phone three of them become a strip on top.
 - **Icon:** a shopping basket that is also a chat bubble.
 - **Chat:** the customer's words in green, the assistant's as plain text on the paper. Four real questions to start with.
 - **My tickets:** always visible beside the chat on a wide screen; a second tab on a phone.

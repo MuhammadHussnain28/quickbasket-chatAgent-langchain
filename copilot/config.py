@@ -120,6 +120,22 @@ def get_vector_client() -> Pinecone:
     return Pinecone(api_key=_require_setting("PINECONE_API_KEY", "https://app.pinecone.io"))
 
 
+def get_index_name() -> str:
+    """Return the name of the Pinecone index that holds the help chunks (K4)."""
+    load_dotenv()
+    return os.getenv("PINECONE_INDEX", "").strip() or "quickbasket-help"
+
+
+def get_min_score() -> float:
+    """Return the search cutoff: a best score below it means 'not found' (K7)."""
+    load_dotenv()
+    raw = os.getenv("MIN_SCORE", "").strip() or "0.69"
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"Invalid MIN_SCORE value {raw!r}; expected a number like 0.69.") from exc
+
+
 def check_model() -> None:
     """Make one real call to the chat model and print its reply."""
     response = get_model().invoke("Reply with one short sentence confirming you are ready.")

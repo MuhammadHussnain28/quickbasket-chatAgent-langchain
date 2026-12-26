@@ -215,5 +215,16 @@ def test_T13a_no_address_lets_customers_change_tickets(backend: Backend) -> None
 def test_ticket_is_kept_when_the_ai_breaks(tmp_path: Path) -> None:
     backend = Backend(tmp_path, [{"bad": "script"}])
     answer = backend.chat(backend.headers("C-103", "6789"), "There is smoke!").json()
-    assert answer["reply"] == f"{APOLOGY}\n\n{ENDING}"
+    assert answer["reply"].startswith(APOLOGY)
+    assert answer["reply"].endswith(ENDING)
     assert backend.desk.get("T-0001")["priority"] == "urgent"
+
+
+def test_T9b_safety_ticket_is_the_one_the_customer_sees(tmp_path: Path) -> None:
+    args = {"order_id": "QB-1003", "sku": "E-401", "reason": "damaged"}
+    backend = Backend(tmp_path, [make_tool_call("request_refund", args), "Please unplug it."])
+    answer = backend.chat(backend.headers("C-103", "6789"), "The kettle gave a shock").json()
+    shown = backend.desk.get(answer["ticket"]["ticket_id"])
+    assert (shown["reason"], shown["priority"]) == ("safety", "urgent")
+    assert "marked as urgent" in answer["reply"]
+    assert len(backend.desk.for_customer("C-103")) == 2

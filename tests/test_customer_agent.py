@@ -143,6 +143,14 @@ def test_A5d_ai_is_told_that_a_refund_ticket_is_not_paid(tmp_path: Path) -> None
     assert "nothing has been paid yet" in str(setup.model.recorded_messages[0][0].content)
 
 
+def test_A5f_ai_is_told_about_danger_and_refund_time(tmp_path: Path) -> None:
+    setup = Setup(tmp_path, ["Hi"])
+    setup.chat("C-101", "Hello")
+    prompt = str(setup.model.recorded_messages[0][0].content)
+    assert "stop using it and unplug it" in prompt
+    assert "3 to 5 working days" in prompt
+
+
 def test_A5e_ai_is_told_to_find_the_order_itself(tmp_path: Path) -> None:
     setup = Setup(tmp_path, ["Hi"])
     setup.chat("C-101", "Hello")

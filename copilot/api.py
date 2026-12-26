@@ -175,12 +175,16 @@ def create_app(
             log("error", level="ERROR", where="chat", error=type(exc).__name__)
             answer, tool_broke = {"reply": APOLOGY, "sources": [], "ticket": None}, False
 
-        ticket = answer["ticket"] or ticket
+        # A safety ticket is the most important one, so the customer sees that one.
+        if reason != "safety" or not ticket:
+            ticket = answer["ticket"] or ticket
         if tool_broke and not ticket:
             ticket = make_ticket("tool_error")
         if ticket:
             status = ticket["status"].replace("_", " ")
             ending = f"Ticket {ticket['ticket_id']} ({status}). Our team replies within 24 hours."
+            if reason == "safety":
+                ending = f"Your message is marked as urgent.\n{ending}"
             answer["reply"] = f"{answer['reply']}\n\n{ending}"
         return {"chat_id": body.chat_id, **answer, "ticket": ticket}
 

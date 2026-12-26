@@ -262,7 +262,7 @@ def run_staff(args: argparse.Namespace) -> None:
     else:
         result = reject_refund_ticket(desk, ticket_id, args.reason)
     if not result["ok"]:
-        raise ValueError(f"{ticket_id}: {result['error']}")
+        raise ValueError(result["error"])
 
     if args.action in ("approve", "reject"):
         reason = args.reason if args.action == "reject" else "Approved at the staff desk"

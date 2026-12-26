@@ -1,7 +1,7 @@
 # Spec: Tickets, handover and staff desk
 
 - Feature: 06 Tickets, handover and staff desk
-- Status: Checked
+- Status: Done
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
 
@@ -53,6 +53,8 @@ The assistant cannot solve everything. Dangerous products, legal threats, big re
 - T8-b: Given exactly Rs 1,000 (C-109, G-206), then it is paid. Given Rs 1,020 (C-102, G-203), then it becomes a ticket.
 - T8-c: Given a refund that breaks a rule, then nothing is paid and no ticket is made.
 - T9-a: Given a chat answer with a ticket, then the reply ends with the number, status and "Our team replies within 24 hours."
+- T9-b: Given a dangerous product, then the customer is told first to stop using it and unplug it, and the reply shows the urgent ticket, even when a refund ticket is also made.
+- A5-f: Given a paid refund, then the AI is told to say only that it takes 3 to 5 working days.
 - T11-a: Given tickets with different priorities, then the list shows urgent first, then the oldest, and no resolved or closed ones.
 - T11-b: Given the kettle ticket (Rs 6,500), when staff approve it, then it is paid, resolved, and the customer sees a reply.
 - T11-c: Given an approval on day 8, then nothing is paid, the reason is shown and the ticket stays open.
@@ -85,3 +87,4 @@ The assistant cannot solve everything. Dangerous products, legal threats, big re
 
 ## 8. Change log
 - v1 (2026-12-26): first version. Replaces the rule of Feature 5 that every refund becomes a ticket.
+- v2 (2026-12-26): T9-b and A5-f added after the live test. The AI did not warn about a smoking kettle, and it invented how a refund is paid.

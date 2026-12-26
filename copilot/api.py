@@ -10,9 +10,11 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
 
 from copilot.config import (
+    get_db_path,
     get_embeddings,
     get_frontend_origin,
     get_index_name,
@@ -23,15 +25,18 @@ from copilot.config import (
 from copilot.customer_agent import (
     APOLOGY,
     build_customer_agent,
-    chat_once,
     check_login,
     load_customers,
     normalize_customer_id,
+    run_message,
+    thread_config,
 )
 from copilot.knowledge import HelpSearch
 from copilot.logs import log_event
+from copilot.safety import check_input
 from copilot.store import Store
-from copilot.tickets import TicketDesk
+from copilot.tickets import TicketDesk, chat_summary, detect_handover, hand_over
+from copilot.triage import find_order_id
 
 
 class LoginRequest(BaseModel):
@@ -69,10 +74,11 @@ def create_app(
 ) -> FastAPI:
     """Build the backend. Anything left out is made from the settings, so tests can pass fakes."""
     people = customers if customers is not None else load_customers()
-    tickets = desk if desk is not None else TicketDesk()
+    tickets = desk if desk is not None else TicketDesk(get_db_path())
+    chat_model = model if model is not None else get_model()
     agent = build_customer_agent(
-        model if model is not None else get_model(),
-        store if store is not None else Store(),
+        chat_model,
+        store if store is not None else Store(db_path=get_db_path()),
         tickets,
         search if search is not None else _search_from_settings(),
         people,
@@ -126,20 +132,61 @@ def create_app(
     def chat(
         body: ChatRequest, customer_id: Annotated[str, Depends(session_customer)]
     ) -> dict[str, Any]:
+        def log(event: str, level: str = "INFO", **fields: Any) -> None:
+            thread_id = f"{customer_id}:{body.chat_id}"
+            ids = {"thread_id": thread_id, "customer_id": customer_id}
+            log_event(log_path, event, level=level, **ids, **fields)
+
+        def make_ticket(reason: str) -> dict[str, str] | None:
+            """Hand this message to our team. A failure here never stops the chat."""
+            try:
+                past = agent.get_state(thread_config(customer_id, body.chat_id)).values
+                messages = [*past.get("messages", []), HumanMessage(content=body.message)]
+                order_id = find_order_id(body.message)
+                own = order_id in people[customer_id]["order_ids"]
+                made = hand_over(
+                    tickets,
+                    chat_model,
+                    log,
+                    customer_id=customer_id,
+                    reason=reason,
+                    text=body.message,
+                    order_id=order_id if own else None,
+                    chat=chat_summary(messages),
+                )
+                return {"ticket_id": made["ticket_id"], "status": made["status"]}
+            except Exception as exc:
+                log("error", level="ERROR", where="handover", error=type(exc).__name__)
+                return None
+
+        # Decided by our rules before the AI answers. Blocked messages make no ticket here.
+        reason = None if check_input(body.message) else detect_handover(body.message)
+        ticket = make_ticket(reason) if reason else None
         try:
-            answer = chat_once(agent, customer_id, body.chat_id, body.message)
-        except Exception as exc:
-            log_event(
-                log_path,
-                "error",
-                level="ERROR",
-                thread_id=f"{customer_id}:{body.chat_id}",
-                customer_id=customer_id,
-                where="chat",
-                error=type(exc).__name__,  # the full message could hold private details
+            answer, tool_broke = run_message(
+                agent,
+                customer_id,
+                body.chat_id,
+                body.message,
+                ticket_id=ticket["ticket_id"] if ticket else None,
             )
-            answer = {"reply": APOLOGY, "sources": [], "ticket": None}
-        return {"chat_id": body.chat_id, **answer}
+        except Exception as exc:
+            # Only the error type: the full message could hold private details.
+            log("error", level="ERROR", where="chat", error=type(exc).__name__)
+            answer, tool_broke = {"reply": APOLOGY, "sources": [], "ticket": None}, False
+
+        # A safety ticket is the most important one, so the customer sees that one.
+        if reason != "safety" or not ticket:
+            ticket = answer["ticket"] or ticket
+        if tool_broke and not ticket:
+            ticket = make_ticket("tool_error")
+        if ticket:
+            status = ticket["status"].replace("_", " ")
+            ending = f"Ticket {ticket['ticket_id']} ({status}). Our team replies within 24 hours."
+            if reason == "safety":
+                ending = f"Your message is marked as urgent.\n{ending}"
+            answer["reply"] = f"{answer['reply']}\n\n{ending}"
+        return {"chat_id": body.chat_id, **answer, "ticket": ticket}
 
     @app.get("/api/tickets")
     def my_tickets(customer_id: Annotated[str, Depends(session_customer)]) -> dict[str, Any]:

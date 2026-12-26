@@ -13,9 +13,17 @@ from langchain.tools import ToolRuntime, tool
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
-from copilot.agent import FLAGGED_SUMMARY, SECURITY_RULES, base_guardrails, current_customer_id
-from copilot.store import Store, normalize_order_id
-from copilot.tickets import TicketDesk
+from copilot.agent import (
+    FLAGGED_SUMMARY,
+    SECURITY_RULES,
+    TOOL_ERROR_START,
+    base_guardrails,
+    current_customer_id,
+    log_ids,
+)
+from copilot.logs import log_event
+from copilot.store import AUTO_REFUND_LIMIT, Store, normalize_order_id
+from copilot.tickets import TicketDesk, chat_summary, hand_over
 
 CUSTOMER_TOOL_NAMES = [
     "search_help",
@@ -41,6 +49,8 @@ class CustomerContext:
     """Who is logged in. Only our backend fills this in, never the AI (A3)."""
 
     customer_id: str
+    # The ticket our backend already made for this message, if any.
+    ticket_id: str | None = None
 
 
 def load_customers(path: str | Path = "data/customers.json") -> dict[str, dict[str, Any]]:
@@ -74,8 +84,11 @@ Behaviour rules:
 - Get every fact about orders, products, refunds and tickets from your tools. Never invent an order ID, status, price or date.
 - The tools already know who the customer is. If the customer gives no order ID, call get_my_orders yourself; do not ask for it. Never ask for a customer ID, and never talk about other customers or their orders.
 - Before you call request_refund, call check_refund. Never promise a refund before the tool confirms it.
-- Say a refund is paid only when request_refund returns "paid". When it returns "ticket", nothing has been paid yet: say that our team will check the refund first, and give the ticket number.
-- If a tool returns an error, apologise and offer a ticket.
+- Say a refund is paid only when request_refund returns "paid". When it returns "ticket", nothing has been paid yet: say that our team will check the refund first.
+- A paid refund reaches the customer in 3 to 5 working days. Never say anything else about how or when the money arrives.
+- If a product could be dangerous (shock, smoke, sparks, fire, burning smell) or spoiled food made someone ill, start with safety: tell the customer to stop using it and unplug it, or not to eat it. Then say that our team will handle it urgently.
+- Our system adds the ticket number below your reply. Do not write it yourself, unless the customer asks about their tickets.
+- If a tool returns an error, apologise and say that our team will look at it.
 - Reply in the customer's language and letters: English, Urdu, or Roman Urdu (Urdu in English letters, like "mera order kahan hai"). Be short and friendly.
 - Talk only about QuickBasket. Politely decline everything else.
 
@@ -86,10 +99,23 @@ def _to_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+def _last_customer_text(messages: list[Any]) -> str:
+    """Return what the customer wrote last."""
+    return next((m.text for m in reversed(messages) if isinstance(m, HumanMessage)), "")
+
+
 def _make_customer_tools(
-    store: Store, desk: TicketDesk, search: Any, customers: dict[str, dict[str, Any]]
+    model: Any,
+    store: Store,
+    desk: TicketDesk,
+    search: Any,
+    customers: dict[str, dict[str, Any]],
+    log_path: str | Path,
 ) -> list[Any]:
     """Create the 8 tools. Each one takes the customer from runtime.context only (A3, A4)."""
+
+    def log(event: str, level: str = "INFO", **fields: Any) -> None:
+        log_event(log_path, event, level=level, **log_ids(), **fields)
 
     def own_order(runtime: ToolRuntime[CustomerContext], order_id: str) -> dict[str, Any] | None:
         """Return the order only if it belongs to the logged-in customer (A7)."""
@@ -160,6 +186,8 @@ def _make_customer_tools(
     ) -> str:
         """Ask for a refund of one item, after check_refund says it is eligible.
 
+        The result is "paid" (done), "ticket" (our team decides later) or "refused".
+
         order_id: The order ID, like 'QB-1001'.
         sku: The item's SKU from get_order, like 'F-102'.
         reason: One of damaged, wrong_item, missing, expired, not_working, changed_mind.
@@ -170,16 +198,34 @@ def _make_customer_tools(
         check = store.check_refund(order_id, sku, reason)
         if not check["eligible"]:
             return _to_json({"result": "refused", "message": check["message"]})
-        # Until Feature 6 adds automatic small refunds, our staff check every refund.
+        item = {"order_id": order["order_id"], "sku": sku.strip().upper()}
+        if check["amount"] <= AUTO_REFUND_LIMIT:
+            paid = store.issue_refund(**item, reason=reason)  # checks every rule again (R14)
+            if not paid["ok"]:
+                return _to_json({"result": "refused", "message": paid["error"]})
+            limit = f"Rs {AUTO_REFUND_LIMIT:,} or less"
+            log("approval", tool="request_refund", decision="auto", reason=limit)
+            log("refund_paid", refund_id=paid["refund_id"], amount=paid["amount"])
+            return _to_json(
+                {"result": "paid", "refund_id": paid["refund_id"], "amount": paid["amount"]}
+            )
+
         amount = check["amount"]
-        ticket = desk.create(
-            runtime.context.customer_id,
-            "refund_review",
-            f"Refund of Rs {amount} for {sku.strip().upper()} in {order['order_id']}",
+        messages = runtime.state["messages"]
+        ticket = hand_over(
+            desk,
+            model,
+            log,
+            customer_id=runtime.context.customer_id,
+            reason="refund_review",
+            text=_last_customer_text(messages),
+            summary=f"Refund of Rs {amount:,} for {item['sku']} in {item['order_id']}",
             category="refund",
-            order_id=order["order_id"],
-            refund={"sku": sku.strip().upper(), "amount": amount, "refund_reason": reason},
+            order_id=item["order_id"],
+            chat=chat_summary(messages),
+            refund={"sku": item["sku"], "amount": amount, "refund_reason": reason},
         )
+        log("refund_ticket", ticket_id=ticket["ticket_id"], amount=amount)
         return _to_json(
             {
                 "result": "ticket",
@@ -210,8 +256,30 @@ def _make_customer_tools(
             if not own_order(runtime, order_id):
                 return _to_json({"ok": False, "error": no_order(order_id)})
             normalized = normalize_order_id(order_id)
+        made = desk.get(runtime.context.ticket_id) if runtime.context.ticket_id else None
+        if made:  # one message never makes two tickets for the same call for help
+            desk.add_note(made["ticket_id"], f"Assistant ({reason}): {summary}")
+            return _to_json(
+                {
+                    "ok": True,
+                    "ticket_id": made["ticket_id"],
+                    "status": made["status"],
+                    "existing": True,
+                }
+            )
+        messages = runtime.state["messages"]
         return _to_json(
-            desk.create(runtime.context.customer_id, reason, summary, order_id=normalized)
+            hand_over(
+                desk,
+                model,
+                log,
+                customer_id=runtime.context.customer_id,
+                reason=reason,
+                text=_last_customer_text(messages),
+                summary=summary,
+                order_id=normalized,
+                chat=chat_summary(messages),
+            )
         )
 
     @tool
@@ -247,7 +315,7 @@ def build_customer_agent(
 
     return create_agent(
         model=model,
-        tools=_make_customer_tools(store, desk, search, customers),
+        tools=_make_customer_tools(model, store, desk, search, customers, log_path),
         system_prompt=_build_customer_prompt(store.today.isoformat()),
         middleware=base_guardrails(flag_chat, log_path),
         context_schema=CustomerContext,
@@ -276,12 +344,30 @@ def _tool_results(messages: list[Any]) -> list[dict[str, Any]]:
     return results
 
 
-def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[str, Any]:
-    """Run one customer message and return the reply, its sources and a new ticket (A6, A9)."""
+def _a_tool_broke(messages: list[Any]) -> bool:
+    """Return True when a tool crashed or the help center could not be reached (A11)."""
+    crashed = any(
+        isinstance(m, ToolMessage) and str(m.content).startswith(TOOL_ERROR_START) for m in messages
+    )
+    search_down = any(
+        result.get("found") is False and result.get("error") for result in _tool_results(messages)
+    )
+    return crashed or search_down
+
+
+def thread_config(customer_id: str, chat_id: str) -> dict[str, Any]:
+    """Name the chat memory. The customer ID is part of it, so chats never mix (A6)."""
+    return {"configurable": {"thread_id": f"{customer_id}:{chat_id}"}}
+
+
+def run_message(
+    agent: Any, customer_id: str, chat_id: str, message: str, ticket_id: str | None = None
+) -> tuple[dict[str, Any], bool]:
+    """Run one customer message. Return the answer, and True when a tool broke."""
     state = agent.invoke(
         {"messages": [HumanMessage(content=message)]},
-        config={"configurable": {"thread_id": f"{customer_id}:{chat_id}"}},
-        context=CustomerContext(customer_id),
+        config=thread_config(customer_id, chat_id),
+        context=CustomerContext(customer_id, ticket_id),
     )
     turn = _this_turn(state["messages"])
     replies = [m.text for m in turn if isinstance(m, AIMessage)]
@@ -297,4 +383,10 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
                 sources.append(match["source"])
         if "ticket_id" in result:
             ticket = {"ticket_id": result["ticket_id"], "status": result["status"]}
-    return {"reply": reply, "sources": sources, "ticket": ticket}
+    return {"reply": reply, "sources": sources, "ticket": ticket}, _a_tool_broke(turn)
+
+
+def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[str, Any]:
+    """Run one customer message and return the reply, its sources and a new ticket (A6, A9)."""
+    answer, _ = run_message(agent, customer_id, chat_id, message)
+    return answer

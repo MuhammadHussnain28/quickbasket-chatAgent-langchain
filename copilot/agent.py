@@ -46,6 +46,7 @@ TOOL_NAMES = [
 ]
 
 FLAGGED_SUMMARY = "Chat blocked 3 times"
+TOOL_ERROR_START = "Tool error in"
 
 _POLICIES_PATH = Path(__file__).resolve().parent.parent / "data" / "policies.md"
 
@@ -86,7 +87,7 @@ def current_customer_id() -> str | None:
         return None
 
 
-def _log_ids() -> dict[str, str]:
+def log_ids() -> dict[str, str]:
     """Return the IDs for a log line: always the chat, and the customer when there is one."""
     ids = {"thread_id": _current_thread_id(), "customer_id": current_customer_id()}
     return {key: value for key, value in ids.items() if value is not None}
@@ -157,7 +158,7 @@ class _LoggingAndToolErrorMiddleware(AgentMiddleware):
                 self.log_path,
                 "message_in",
                 level="INFO",
-                **_log_ids(),
+                **log_ids(),
                 text=text,
                 chars=len(text),
             )
@@ -183,7 +184,7 @@ class _LoggingAndToolErrorMiddleware(AgentMiddleware):
                 self.log_path,
                 "tool_call",
                 level="INFO",
-                **_log_ids(),
+                **log_ids(),
                 tool=tool_name,
                 args=args,
                 ok=False,
@@ -193,13 +194,13 @@ class _LoggingAndToolErrorMiddleware(AgentMiddleware):
                 self.log_path,
                 "error",
                 level="ERROR",
-                **_log_ids(),
+                **log_ids(),
                 where=tool_name,
                 error=str(exc),
             )
             return ToolMessage(
                 content=(
-                    f"Tool error in {tool_name}: {exc}. "
+                    f"{TOOL_ERROR_START} {tool_name}: {exc}. "
                     "Please apologize to the customer and offer to create a support ticket."
                 ),
                 tool_call_id=call_id,
@@ -212,7 +213,7 @@ class _LoggingAndToolErrorMiddleware(AgentMiddleware):
             self.log_path,
             "tool_call",
             level="INFO",
-            **_log_ids(),
+            **log_ids(),
             tool=tool_name,
             args=args,
             ok=ok,
@@ -223,7 +224,7 @@ class _LoggingAndToolErrorMiddleware(AgentMiddleware):
                 self.log_path,
                 "error",
                 level="ERROR",
-                **_log_ids(),
+                **log_ids(),
                 where=tool_name,
                 error=_extract_text(getattr(result, "content", "Tool failed")),
             )
@@ -238,7 +239,7 @@ class _LoggingAndToolErrorMiddleware(AgentMiddleware):
                 self.log_path,
                 "message_out",
                 level="INFO",
-                **_log_ids(),
+                **log_ids(),
                 text=text,
             )
         return None
@@ -266,7 +267,7 @@ class _InputAndLeakGuardrailMiddleware(AgentMiddleware):
                     self.log_path,
                     "chat_flagged",
                     level="WARNING",
-                    **_log_ids(),
+                    **log_ids(),
                     ticket_id=res["ticket_id"],
                 )
 
@@ -287,7 +288,7 @@ class _InputAndLeakGuardrailMiddleware(AgentMiddleware):
             self.log_path,
             "guardrail_blocked",
             level="WARNING",
-            **_log_ids(),
+            **log_ids(),
             rule=rule,
             text=text,
         )
@@ -313,7 +314,7 @@ class _InputAndLeakGuardrailMiddleware(AgentMiddleware):
                 self.log_path,
                 "prompt_leak_blocked",
                 level="WARNING",
-                **_log_ids(),
+                **log_ids(),
             )
             self._record_strike(thread_id)
             replaced = last_ai.model_copy(update={"content": BLOCKED_REPLY, "tool_calls": []})

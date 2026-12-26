@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from copilot.config import store_today
+from copilot.database import Database
 from copilot.safety import mask_pii
 
 _ORDER_ID_RE = re.compile(r"#?\s*qb[-\s]*(\d{4})", flags=re.IGNORECASE)
@@ -40,6 +41,28 @@ _TICKET_CATEGORIES: set[str] = {
 
 _TICKET_PRIORITIES: set[str] = {"low", "normal", "high", "urgent"}
 
+# In the customer chat, refunds up to this amount are paid without staff (X2, T8).
+AUTO_REFUND_LIMIT = 1000
+
+# UNIQUE makes the database itself refuse a second refund of the same item (R13).
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS refunds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT NOT NULL,
+    sku TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    UNIQUE (order_id, sku)
+);
+CREATE TABLE IF NOT EXISTS staff_tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    summary TEXT NOT NULL,
+    category TEXT NOT NULL,
+    priority TEXT NOT NULL,
+    order_id TEXT
+);
+"""
+
 
 def normalize_order_id(text: str) -> str | None:
     """Normalize order IDs like 'qb1001', 'QB 1001', or '#qb-1001' to 'QB-1001'."""
@@ -69,7 +92,13 @@ def _normalize_reason(reason: str) -> str:
 class Store:
     """Isolated QuickBasket store state backed by JSON catalog and order files."""
 
-    def __init__(self, data_dir: str | Path = "data", today: str | None = None) -> None:
+    def __init__(
+        self,
+        data_dir: str | Path = "data",
+        today: str | None = None,
+        db_path: str | Path | None = None,
+    ) -> None:
+        """Load the data. With db_path, refunds and tickets are saved in that file (X3)."""
         base_dir = Path(data_dir)
         orders_raw = json.loads((base_dir / "orders.json").read_text(encoding="utf-8"))
         products_raw = json.loads((base_dir / "products.json").read_text(encoding="utf-8"))
@@ -84,9 +113,7 @@ class Store:
         self._orders_by_id: dict[str, dict[str, Any]] = {
             o["order_id"].upper(): o for o in orders_raw
         }
-        self._refunds: list[dict[str, Any]] = []
-        self._refunded_lines: set[tuple[str, str]] = set()
-        self._tickets: list[dict[str, Any]] = []
+        self._db = Database(db_path if db_path is not None else ":memory:", _SCHEMA)
 
     def get_order(self, order_id: str) -> dict[str, Any] | None:
         """Look up an order by ID in any accepted form with masked phone and note."""
@@ -210,7 +237,10 @@ class Store:
                 norm_reason,
             )
 
-        if (norm_id, canonical_sku.upper()) in self._refunded_lines:
+        already = self._db.rows(
+            "SELECT id FROM refunds WHERE order_id = ? AND sku = ?", (norm_id, canonical_sku)
+        )
+        if already:
             return (
                 False,
                 0,
@@ -237,24 +267,18 @@ class Store:
 
     def issue_refund(self, order_id: str, sku: str, reason: str) -> dict[str, Any]:
         """Re-check all refund rules and issue a refund if eligible (R14)."""
-        eligible, amount, message, norm_id, canonical_sku, norm_reason = self._validate_refund(
-            order_id, sku, reason
-        )
-        if not eligible:
-            return {"ok": False, "error": message}
-
-        refund_id = f"RF-{len(self._refunds) + 1:04d}"
-        self._refunded_lines.add((norm_id, canonical_sku.upper()))
-        self._refunds.append(
-            {
-                "refund_id": refund_id,
-                "order_id": norm_id,
-                "sku": canonical_sku,
-                "reason": norm_reason,
-                "amount": amount,
-            }
-        )
-        return {"ok": True, "refund_id": refund_id, "amount": amount}
+        # One transaction: the check and the payment cannot be split by another program.
+        with self._db.transaction() as db:
+            eligible, amount, message, norm_id, canonical_sku, norm_reason = self._validate_refund(
+                order_id, sku, reason
+            )
+            if not eligible:
+                return {"ok": False, "error": message}
+            cursor = db.execute(
+                "INSERT INTO refunds (order_id, sku, reason, amount) VALUES (?, ?, ?, ?)",
+                (norm_id, canonical_sku, norm_reason, amount),
+            )
+        return {"ok": True, "refund_id": f"RF-{cursor.lastrowid:04d}", "amount": amount}
 
     def create_ticket(
         self,
@@ -282,22 +306,20 @@ class Store:
             if not normalized_order or normalized_order not in self._orders_by_id:
                 return {"ok": False, "error": f"Order '{order_id}' does not exist."}
 
-        ticket_id = f"T-{len(self._tickets) + 1:04d}"
-        self._tickets.append(
-            {
-                "ticket_id": ticket_id,
-                "summary": mask_pii(clean_summary),
-                "category": clean_category,
-                "priority": clean_priority,
-                "order_id": normalized_order,
-            }
-        )
-        return {"ok": True, "ticket_id": ticket_id}
+        with self._db.transaction() as db:
+            cursor = db.execute(
+                "INSERT INTO staff_tickets (summary, category, priority, order_id)"
+                " VALUES (?, ?, ?, ?)",
+                (mask_pii(clean_summary), clean_category, clean_priority, normalized_order),
+            )
+        return {"ok": True, "ticket_id": f"T-{cursor.lastrowid:04d}"}
 
     def list_tickets(self) -> list[dict[str, Any]]:
-        """Return all tickets created in this store instance."""
-        return [dict(ticket) for ticket in self._tickets]
+        """Return all tickets of this store, oldest first."""
+        rows = self._db.rows("SELECT * FROM staff_tickets ORDER BY id")
+        return [{"ticket_id": f"T-{row.pop('id'):04d}", **row} for row in rows]
 
     def list_refunds(self) -> list[dict[str, Any]]:
-        """Return all refunds issued in this store instance."""
-        return [dict(refund) for refund in self._refunds]
+        """Return all refunds of this store, oldest first."""
+        rows = self._db.rows("SELECT * FROM refunds ORDER BY id")
+        return [{"refund_id": f"RF-{row.pop('id'):04d}", **row} for row in rows]

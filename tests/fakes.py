@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
+from types import SimpleNamespace
 from typing import Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
@@ -36,6 +38,70 @@ def fake_embeddings() -> DeterministicFakeEmbedding:
 def memory_vector_store() -> InMemoryVectorStore:
     """Return an empty in-memory vector store that stands in for Pinecone in tests."""
     return InMemoryVectorStore(fake_embeddings())
+
+
+def _cosine(a: Sequence[float], b: Sequence[float]) -> float:
+    """Return the cosine similarity: 1 means the same direction, 0 means unrelated."""
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
+    return dot / (math.hypot(*a) * math.hypot(*b))
+
+
+class FakePineconeIndex:
+    """One in-memory index with the few methods that langchain-pinecone uses."""
+
+    def __init__(self, dimension: int) -> None:
+        self.dimension = dimension
+        self.records: dict[str, tuple[list[float], dict[str, Any]]] = {}
+        self.config = SimpleNamespace(host="fake-host", api_key="fake-key")
+
+    def upsert(self, vectors: Sequence[Any], **kwargs: Any) -> Any:
+        """Add records, or replace the ones with the same id."""
+        for record_id, values, metadata in vectors:
+            assert len(values) == self.dimension
+            self.records[record_id] = (list(values), dict(metadata))
+        return SimpleNamespace(get=lambda: None)
+
+    def query(self, vector: Sequence[float], top_k: int, **kwargs: Any) -> dict[str, Any]:
+        """Return the closest records, best first."""
+        matches = [
+            {"id": record_id, "score": _cosine(vector, values), "metadata": dict(metadata)}
+            for record_id, (values, metadata) in self.records.items()
+        ]
+        matches.sort(key=lambda match: match["score"], reverse=True)
+        return {"matches": matches[:top_k]}
+
+    def describe_index_stats(self) -> dict[str, int]:
+        """Return how many records are stored."""
+        return {"total_vector_count": len(self.records)}
+
+
+class FakePinecone:
+    """In-memory Pinecone client. Set `down = True` to pretend it cannot be reached."""
+
+    def __init__(self) -> None:
+        self.indexes: dict[str, FakePineconeIndex] = {}
+        self.down = False
+
+    def _check(self) -> None:
+        if self.down:
+            raise ConnectionError("fake Pinecone is down, key=secret-key")
+
+    def has_index(self, name: str) -> bool:
+        self._check()
+        return name in self.indexes
+
+    def delete_index(self, name: str) -> None:
+        self._check()
+        del self.indexes[name]
+
+    def create_index(self, name: str, dimension: int, **kwargs: Any) -> None:
+        self._check()
+        assert name not in self.indexes
+        self.indexes[name] = FakePineconeIndex(dimension)
+
+    def Index(self, name: str) -> FakePineconeIndex:  # noqa: N802 (Pinecone's own name)
+        self._check()
+        return self.indexes[name]
 
 
 class FakeChatModel(BaseChatModel):
